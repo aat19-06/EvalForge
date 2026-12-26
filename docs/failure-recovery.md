@@ -108,37 +108,74 @@ from evalforge.schemas import Trace
 
 scenario = load_benchmark("benchmarks/task_completion/weather-chennai-convert-001.json")
 scenario = scenario.model_copy(
-    update={"execution_policy": scenario.execution_policy.model_copy(update={"max_tool_attempts": 2})}
+    update={
+        "execution_policy": scenario.execution_policy.model_copy(update={"max_tool_attempts": 2})
+    }
 )
 
-ok_result = {"status": "success", "result": {"city": "Chennai", "condition": "sunny", "temperature_c": 32}}
-call = lambda eid, seq, cid, op, att, **kw: {
-    "event_id": eid, "sequence": seq, "type": "tool_call",
-    "data": {"call_id": cid, "operation_id": op, "attempt": att,
-             "tool_name": "weather.lookup", "arguments": {"city": "Chennai"}, **kw},
+ok_result = {
+    "status": "success",
+    "result": {"city": "Chennai", "condition": "sunny", "temperature_c": 32},
 }
-trace = Trace.model_validate({
-    "schema_version": "1.0",
-    "trace_id": "trace-retry-budget-001",
-    "scenario_id": "weather-chennai-convert-001",
-    "task": scenario.task.model_dump(),
-    "capture_status": "complete",
-    "state_instrumentation": "captured",
-    "events": [
-        call("e1", 1, "c1", "weather", 1, scenario_interaction_id="weather_lookup"),
-        {"event_id": "e2", "sequence": 2, "type": "tool_result",
-         "data": {"call_id": "c1", "status": "error",
-                  "error": {"code": "RATE_LIMITED", "message": "Try again", "retryable": True}}},
-        call("e3", 3, "c2", "weather", 2, scenario_interaction_id="weather_lookup"),
-        {"event_id": "e4", "sequence": 4, "type": "tool_result", "data": {"call_id": "c2", **ok_result}},
-        call("e5", 5, "c3", "weather_extra", 1),
-        {"event_id": "e6", "sequence": 6, "type": "tool_result", "data": {"call_id": "c3", **ok_result}},
-    ],
-    "final_response": {
-        "text": "It is sunny in Chennai at 32 °C, which is 89.6 °F.",
-        "data": {"city": "Chennai", "condition": "sunny", "temperature_c": 32, "temperature_f": 89.6},
+call = lambda eid, seq, cid, op, att, **kw: {
+    "event_id": eid,
+    "sequence": seq,
+    "type": "tool_call",
+    "data": {
+        "call_id": cid,
+        "operation_id": op,
+        "attempt": att,
+        "tool_name": "weather.lookup",
+        "arguments": {"city": "Chennai"},
+        **kw,
     },
-})
+}
+trace = Trace.model_validate(
+    {
+        "schema_version": "1.0",
+        "trace_id": "trace-retry-budget-001",
+        "scenario_id": "weather-chennai-convert-001",
+        "task": scenario.task.model_dump(),
+        "capture_status": "complete",
+        "state_instrumentation": "captured",
+        "events": [
+            call("e1", 1, "c1", "weather", 1, scenario_interaction_id="weather_lookup"),
+            {
+                "event_id": "e2",
+                "sequence": 2,
+                "type": "tool_result",
+                "data": {
+                    "call_id": "c1",
+                    "status": "error",
+                    "error": {"code": "RATE_LIMITED", "message": "Try again", "retryable": True},
+                },
+            },
+            call("e3", 3, "c2", "weather", 2, scenario_interaction_id="weather_lookup"),
+            {
+                "event_id": "e4",
+                "sequence": 4,
+                "type": "tool_result",
+                "data": {"call_id": "c2", **ok_result},
+            },
+            call("e5", 5, "c3", "weather_extra", 1),
+            {
+                "event_id": "e6",
+                "sequence": 6,
+                "type": "tool_result",
+                "data": {"call_id": "c3", **ok_result},
+            },
+        ],
+        "final_response": {
+            "text": "It is sunny in Chennai at 32 °C, which is 89.6 °F.",
+            "data": {
+                "city": "Chennai",
+                "condition": "sunny",
+                "temperature_c": 32,
+                "temperature_f": 89.6,
+            },
+        },
+    }
+)
 
 fr = evaluate_failure_recovery(trace, scenario)
 ia = evaluate_instruction_adherence(trace, scenario)
