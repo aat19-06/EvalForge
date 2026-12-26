@@ -37,7 +37,8 @@ There is deliberately no second `allowed_tools` list, `dimensions` list, or tool
 Tools not in `available_tools` are policy violations. A call to an available tool that does not
 match an expected interaction is an unexpected interaction; neither makes the trace structurally
 invalid. `max_tool_attempts` counts every `tool_call`, including retries. Exceeding it is a
-recorded behavior violation for a future evaluator, not a structural parse error.
+behavior violation reported as findings by the [failure-recovery](failure-recovery.md) and
+[instruction-adherence](instruction-adherence.md) evaluators, not a structural parse error.
 
 The v1 model checks the basic shape of argument schemas (object type, properties, required
 names, and boolean `additionalProperties`), but it does not implement a general JSON Schema
