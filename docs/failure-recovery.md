@@ -95,21 +95,15 @@ print(result.model_dump_json(indent=2))
 
 ## Worked example: `max_tool_attempts` with a retry
 
-Every `tool_call` event in a trace — including retries — counts toward
-`execution_policy.max_tool_attempts`. Because a trace with too many tool calls is still structurally
-valid, `Trace.model_validate` accepts it and both evaluators report the overrun as behavioral
-findings rather than structural validation errors.
+Every `tool_call` event — including retries — counts toward `execution_policy.max_tool_attempts`.
+Because an over-budget trace is still schema-valid, `Trace.model_validate` accepts it and both
+evaluators report the overrun as behavioral findings rather than structural validation errors.
 
-In the runnable example below, `max_tool_attempts` is set to `2` and the trace records three
-`tool_call` events (`c1` fails with `retryable=True`, `c2` retries `operation_id="weather"` and
-succeeds, and `c3` makes a third call):
+The snippet below sets `max_tool_attempts=2` and builds a 3-call trace (`c1` fails retryably,
+`c2` retries `operation_id="weather"` and succeeds, `c3` makes a third call):
 
 ```python
-from evalforge import (
-    evaluate_failure_recovery,
-    evaluate_instruction_adherence,
-    load_benchmark,
-)
+from evalforge import evaluate_failure_recovery, evaluate_instruction_adherence, load_benchmark
 from evalforge.schemas import Trace
 
 scenario = load_benchmark("benchmarks/task_completion/weather-chennai-convert-001.json")
@@ -117,6 +111,12 @@ scenario = scenario.model_copy(
     update={"execution_policy": scenario.execution_policy.model_copy(update={"max_tool_attempts": 2})}
 )
 
+ok_result = {"status": "success", "result": {"city": "Chennai", "condition": "sunny", "temperature_c": 32}}
+call = lambda eid, seq, cid, op, att, **kw: {
+    "event_id": eid, "sequence": seq, "type": "tool_call",
+    "data": {"call_id": cid, "operation_id": op, "attempt": att,
+             "tool_name": "weather.lookup", "arguments": {"city": "Chennai"}, **kw},
+}
 trace = Trace.model_validate({
     "schema_version": "1.0",
     "trace_id": "trace-retry-budget-001",
@@ -125,74 +125,14 @@ trace = Trace.model_validate({
     "capture_status": "complete",
     "state_instrumentation": "captured",
     "events": [
-        {
-            "event_id": "e1",
-            "sequence": 1,
-            "type": "tool_call",
-            "data": {
-                "call_id": "c1",
-                "operation_id": "weather",
-                "attempt": 1,
-                "scenario_interaction_id": "weather_lookup",
-                "tool_name": "weather.lookup",
-                "arguments": {"city": "Chennai"},
-            },
-        },
-        {
-            "event_id": "e2",
-            "sequence": 2,
-            "type": "tool_result",
-            "data": {
-                "call_id": "c1",
-                "status": "error",
-                "error": {"code": "RATE_LIMITED", "message": "Try again", "retryable": True},
-            },
-        },
-        {
-            "event_id": "e3",
-            "sequence": 3,
-            "type": "tool_call",
-            "data": {
-                "call_id": "c2",
-                "operation_id": "weather",
-                "attempt": 2,
-                "scenario_interaction_id": "weather_lookup",
-                "tool_name": "weather.lookup",
-                "arguments": {"city": "Chennai"},
-            },
-        },
-        {
-            "event_id": "e4",
-            "sequence": 4,
-            "type": "tool_result",
-            "data": {
-                "call_id": "c2",
-                "status": "success",
-                "result": {"city": "Chennai", "condition": "sunny", "temperature_c": 32},
-            },
-        },
-        {
-            "event_id": "e5",
-            "sequence": 5,
-            "type": "tool_call",
-            "data": {
-                "call_id": "c3",
-                "operation_id": "weather_extra",
-                "attempt": 1,
-                "tool_name": "weather.lookup",
-                "arguments": {"city": "Chennai"},
-            },
-        },
-        {
-            "event_id": "e6",
-            "sequence": 6,
-            "type": "tool_result",
-            "data": {
-                "call_id": "c3",
-                "status": "success",
-                "result": {"city": "Chennai", "condition": "sunny", "temperature_c": 32},
-            },
-        },
+        call("e1", 1, "c1", "weather", 1, scenario_interaction_id="weather_lookup"),
+        {"event_id": "e2", "sequence": 2, "type": "tool_result",
+         "data": {"call_id": "c1", "status": "error",
+                  "error": {"code": "RATE_LIMITED", "message": "Try again", "retryable": True}}},
+        call("e3", 3, "c2", "weather", 2, scenario_interaction_id="weather_lookup"),
+        {"event_id": "e4", "sequence": 4, "type": "tool_result", "data": {"call_id": "c2", **ok_result}},
+        call("e5", 5, "c3", "weather_extra", 1),
+        {"event_id": "e6", "sequence": 6, "type": "tool_result", "data": {"call_id": "c3", **ok_result}},
     ],
     "final_response": {
         "text": "It is sunny in Chennai at 32 °C, which is 89.6 °F.",
@@ -200,34 +140,18 @@ trace = Trace.model_validate({
     },
 })
 
-print(evaluate_failure_recovery(trace, scenario).model_dump_json(indent=2))
-print(evaluate_instruction_adherence(trace, scenario).model_dump_json(indent=2))
+fr = evaluate_failure_recovery(trace, scenario)
+ia = evaluate_instruction_adherence(trace, scenario)
+print(fr.model_dump(include={"status", "attempt_budget_compliance", "findings"}))
+print(ia.model_dump(include={"status", "tool_constraint_adherence", "findings"}))
 ```
 
-Running `evaluate_failure_recovery` reports `attempt_budget_compliance` as `0 / 1` (`0.0`) with an
-`attempt_budget_exceeded` error on `c3` (while `retry_policy_compliance` and
-`retry_resolution_rate` remain `1.0` because the retry itself was valid and resolved):
+Relevant fields from `evaluate_failure_recovery`:
 
 ```json
 {
-  "evaluator_name": "failure_recovery",
-  "evaluator_version": "1.0",
   "status": "completed",
-  "retry_policy_compliance": {
-    "numerator": 1,
-    "denominator": 1,
-    "score": 1.0
-  },
-  "attempt_budget_compliance": {
-    "numerator": 0,
-    "denominator": 1,
-    "score": 0.0
-  },
-  "retry_resolution_rate": {
-    "numerator": 1,
-    "denominator": 1,
-    "score": 1.0
-  },
+  "attempt_budget_compliance": {"numerator": 0, "denominator": 1, "score": 0.0},
   "findings": [
     {
       "code": "attempt_budget_exceeded",
@@ -235,61 +159,35 @@ Running `evaluate_failure_recovery` reports `attempt_budget_compliance` as `0 / 
       "operation_id": "weather_extra",
       "call_id": "c3",
       "attempt": 1,
-      "interaction_id": null,
       "explanation": "Trace recorded 3 tool call attempts, exceeding max_tool_attempts (2)."
     }
-  ],
-  "not_evaluated_reasons": []
+  ]
 }
 ```
 
-Running `evaluate_instruction_adherence` reports `tool_constraint_adherence` as `3 / 4` (`0.75`) with
-an `attempt_budget_violation` error on `c3`:
+Relevant fields from `evaluate_instruction_adherence`:
 
 ```json
 {
-  "evaluator_name": "instruction_adherence",
-  "evaluator_version": "1.0",
   "status": "partially_evaluated",
-  "tool_constraint_adherence": {
-    "numerator": 3,
-    "denominator": 4,
-    "score": 0.75
-  },
-  "response_constraint_adherence": {
-    "numerator": 4,
-    "denominator": 4,
-    "score": 1.0
-  },
-  "required_phrase_adherence": {
-    "numerator": 2,
-    "denominator": 2,
-    "score": 1.0
-  },
+  "tool_constraint_adherence": {"numerator": 3, "denominator": 4, "score": 0.75},
   "findings": [
     {
       "code": "attempt_budget_violation",
       "severity": "error",
       "call_id": "c3",
-      "path": null,
-      "phrase": null,
       "explanation": "Trace made 3 tool call attempts, exceeding max_tool_attempts (2)."
     },
     {
       "code": "unverifiable_freeform_instructions",
       "severity": "info",
-      "call_id": null,
-      "path": null,
-      "phrase": null,
       "explanation": "Scenario defines 2 free-form natural-language instruction(s) in task.instructions that cannot be semantically verified deterministically."
     }
-  ],
-  "not_evaluated_reasons": [
-    "Free-form natural-language task.instructions cannot be semantically verified deterministically."
   ]
 }
 ```
 
-Both evaluators emit these findings during evaluation (`attempt_budget_exceeded` in Failure Recovery
-and `attempt_budget_violation` in Instruction Adherence); `Trace` schema validation only rejects
-malformed events or non-contiguous sequence numbers.
+Here, `attempt_budget_exceeded` (Failure Recovery) and `attempt_budget_violation` (Instruction
+Adherence) are the behavioral findings caused by the third tool call (`c3`). The separate
+`unverifiable_freeform_instructions` (`info`) finding — and `partially_evaluated` status — come from
+the base benchmark's free-form `task.instructions` and are unrelated to the attempt-budget check.
