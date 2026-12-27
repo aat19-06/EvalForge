@@ -8,6 +8,7 @@ from evalforge import (
     load_benchmark,
     load_trace,
 )
+from evalforge.schemas import MAX_SCENARIO_BYTES, MAX_TRACE_BYTES
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_PATH = ROOT / "benchmarks" / "task_completion" / "weather-chennai-convert-001.json"
@@ -103,3 +104,40 @@ def test_jsonl_loader_rejects_duplicate_keys_and_reports_line(tmp_path: Path) ->
 
     with pytest.raises(ValueError, match=r":1:.*duplicate key"):
         list(iter_traces_jsonl(jsonl_path))
+
+
+def test_load_benchmark_rejects_oversized_scenario(tmp_path: Path) -> None:
+    oversized_path = tmp_path / "oversized_scenario.json"
+    oversized_path.write_bytes(b" " * (MAX_SCENARIO_BYTES + 1))
+
+    with pytest.raises(ValueError) as exc_info:
+        load_benchmark(oversized_path)
+
+    message = str(exc_info.value)
+    assert str(oversized_path) in message
+    assert f"{MAX_SCENARIO_BYTES}-byte file limit" in message
+
+
+def test_load_trace_rejects_oversized_trace(tmp_path: Path) -> None:
+    oversized_path = tmp_path / "oversized_trace.json"
+    oversized_path.write_bytes(b" " * (MAX_TRACE_BYTES + 1))
+
+    with pytest.raises(ValueError) as exc_info:
+        load_trace(oversized_path)
+
+    message = str(exc_info.value)
+    assert str(oversized_path) in message
+    assert f"{MAX_TRACE_BYTES}-byte file limit" in message
+
+
+def test_jsonl_loader_rejects_oversized_line_and_reports_line(tmp_path: Path) -> None:
+    jsonl_path = tmp_path / "oversized.jsonl"
+    oversized_line = b"a" * (MAX_TRACE_BYTES + 1)
+    jsonl_path.write_bytes(b"\n" + oversized_line + b"\n")
+
+    with pytest.raises(ValueError) as exc_info:
+        list(iter_traces_jsonl(jsonl_path))
+
+    message = str(exc_info.value)
+    assert f"{jsonl_path}:2" in message
+    assert f"{MAX_TRACE_BYTES}-byte trace limit" in message
