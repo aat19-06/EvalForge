@@ -84,6 +84,36 @@ def test_cli_run_json_and_markdown_outputs(tmp_path: Path, capsys) -> None:
     assert "**Total cases:** 6" in stdout
 
 
+def test_cli_run_markdown_output_to_file(tmp_path: Path, capsys) -> None:
+    md_out = tmp_path / "reports" / "report.md"
+    code = main(
+        [
+            "run",
+            "--scenario",
+            str(SCENARIO_PATH),
+            "--trace",
+            str(TRACE_PATH),
+            "--format",
+            "markdown",
+            "--output",
+            str(md_out),
+            "--evaluated-at",
+            "2026-12-25T10:00:00Z",
+        ]
+    )
+    assert code == 0
+    out, err = capsys.readouterr()
+    assert not out
+    assert not err
+
+    content = md_out.read_text(encoding="utf-8")
+    assert "# EvalForge Evaluation Report" in content
+    assert "- **Evaluated at:** `2026-12-25T10:00:00Z`" in content
+    assert "- **Total cases:** 1" in content
+    assert "- **Evaluated cases:** 1" in content
+    assert "weather-chennai-convert-001" in content
+
+
 def test_cli_run_exit_codes_for_validation_and_argument_errors(tmp_path: Path, capsys) -> None:
     missing_trace = tmp_path / "missing.json"
     code_validation = main(["run", "--scenario", str(SCENARIO_PATH), "--trace", str(missing_trace)])
