@@ -58,6 +58,24 @@ def test_evaluate_trace_runs_all_six_dimensions() -> None:
     assert case.evaluators.task_completion is not None
 
 
+def test_evaluate_trace_case_preserves_findings_from_multiple_dimensions() -> None:
+    trace = _trace()
+    trace.final_response.data["temperature_f"] = 0.0
+
+    case = evaluate_trace_case(trace, _scenario())
+
+    assert case.status == "evaluated"
+    assert case.execution_errors == []
+    assert case.evaluators.instruction_adherence is not None
+    assert case.evaluators.task_completion is not None
+    assert [finding.code for finding in case.evaluators.instruction_adherence.findings] == [
+        "unverifiable_freeform_instructions"
+    ]
+    assert [finding.code for finding in case.evaluators.task_completion.findings] == [
+        "numeric_check_failed"
+    ]
+
+
 def test_evaluate_cases_preserves_order_and_isolates_validation_errors() -> None:
     valid_trace = _trace()
     valid_scenario = _scenario()
