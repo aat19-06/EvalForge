@@ -29,6 +29,22 @@ def test_cli_validate_commands(capsys) -> None:
     assert "cannot be combined" in capsys.readouterr().err
 
 
+def test_validate_standalone_trace_reports_partial_capture(tmp_path: Path, capsys) -> None:
+    fixture = TRACE_PATH.with_name("concise_summary_trace.json")
+    trace = json.loads(fixture.read_text(encoding="utf-8"))
+    trace["capture_status"] = "partial"
+    trace["state_instrumentation"] = "unavailable"
+    path = tmp_path / "partial.json"
+    path.write_text(json.dumps(trace), encoding="utf-8")
+
+    assert main(["validate", "--trace", str(path)]) == 0
+    out, err = capsys.readouterr()
+    assert f"Warning: [{trace['trace_id']}] partial_capture:" in out
+    assert "state_instrumentation_unavailable" not in out
+    assert "Validation succeeded." in out
+    assert not err
+
+
 def test_cli_run_json_and_markdown_outputs(tmp_path: Path, capsys) -> None:
     json_out = tmp_path / "report.json"
     code = main(
