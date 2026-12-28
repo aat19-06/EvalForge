@@ -178,3 +178,37 @@ def test_load_benchmarks_directory_skips_non_scenario_json_files(tmp_path: Path)
     )
     with pytest.raises(ValidationError):
         load_benchmarks_directory(bench_dir)
+
+
+def test_load_benchmarks_directory_rejects_duplicate_scenario_ids(tmp_path: Path) -> None:
+    bench_dir = tmp_path / "benchmarks"
+    bench_dir.mkdir()
+    payload = json.loads(SCENARIO_PATH.read_text(encoding="utf-8"))
+    payload["scenario_id"] = "dup-scenario-001"
+    scenario_text = json.dumps(payload)
+
+    (bench_dir / "a_scenario.json").write_text(scenario_text, encoding="utf-8")
+    duplicate_path = bench_dir / "b_scenario.json"
+    duplicate_path.write_text(scenario_text, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Duplicate scenario_id") as exc_info:
+        load_benchmarks_directory(bench_dir)
+
+    message = str(exc_info.value)
+    assert "dup-scenario-001" in message
+    assert str(duplicate_path) in message
+
+
+def test_load_benchmarks_directory_loads_unique_scenario_ids(tmp_path: Path) -> None:
+    bench_dir = tmp_path / "benchmarks"
+    bench_dir.mkdir()
+    first = json.loads(SCENARIO_PATH.read_text(encoding="utf-8"))
+    second = dict(first)
+    first["scenario_id"] = "scenario-a"
+    second["scenario_id"] = "scenario-b"
+
+    (bench_dir / "a_scenario.json").write_text(json.dumps(first), encoding="utf-8")
+    (bench_dir / "b_scenario.json").write_text(json.dumps(second), encoding="utf-8")
+
+    loaded = load_benchmarks_directory(bench_dir)
+    assert list(loaded) == ["scenario-a", "scenario-b"]
