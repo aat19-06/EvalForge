@@ -139,3 +139,32 @@ def test_iter_traces_jsonl_rejects_oversized_line_with_line_number(tmp_path: Pat
         list(iter_traces_jsonl(jsonl_path))
 
     assert f"{jsonl_path}:2" in str(exc_info.value)
+
+
+def test_json_loader_rejects_invalid_utf8_and_reports_path(tmp_path: Path) -> None:
+    json_path = tmp_path / "invalid.json"
+    json_path.write_bytes(b'{"schema_version":"1.0","name":"bad-\xff"}')
+
+    with pytest.raises(ValueError, match="not valid UTF-8 JSON") as exc_info:
+        load_benchmark(json_path)
+
+    assert str(json_path) in str(exc_info.value)
+
+
+def test_jsonl_loader_rejects_invalid_utf8_and_reports_path_and_line(
+    tmp_path: Path,
+) -> None:
+    jsonl_path = tmp_path / "invalid.jsonl"
+    valid_trace = json.dumps(
+        json.loads(TRACE_PATH.read_text(encoding="utf-8")),
+        separators=(",", ":"),
+    ).encode("utf-8")
+    jsonl_path.write_bytes(b"\n" + valid_trace + b"\n" + b'{"name":"bad-\xff"}\n')
+
+    with pytest.raises(ValueError) as exc_info:
+        list(iter_traces_jsonl(jsonl_path))
+
+    message = str(exc_info.value)
+    assert str(jsonl_path) in message
+    assert ":3:" in message
+    assert "utf-8" in message.lower()
