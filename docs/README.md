@@ -10,6 +10,7 @@ create agents, run live workflows, connect to LLM providers, or provide a web da
   deterministic checks, and trace warnings.
 - [Runner, Reporting, and CLI](cli-and-runner.md) — Evaluation APIs, JSON and Markdown reports,
   CLI usage, and exit codes.
+- [Glossary](glossary.md) — Beginner-friendly definitions of core EvalForge terms.
 
 ## Six Independent Evaluation Dimensions
 
