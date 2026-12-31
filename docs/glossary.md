@@ -95,9 +95,8 @@ combines them into a single composite reliability score.
 
 ## 7. Validation Error
 
-A **validation error** is an error indicating that input data (a scenario, trace, JSONL stream, or
-manifest) does not satisfy the expected Pydantic v2 schema or integrity rules defined in
-`src/evalforge/schemas.py` and `src/evalforge/validation.py`.
+A **validation error** is an error indicating that input data (a scenario, trace, JSONL stream, or manifest) does not conform to EvalForge's expected structure or rules.
+Validation is performed in `schemas.py` and `validation.py`, as well as in `loaders.py` during JSONL loading and in `runner.py` for manifest and run-level checks.
 
 **Example:** A trace whose `scenario_id` or task snapshot does not match its scenario triggers a
 validation error rather than being evaluated against the wrong expectations.
