@@ -1,0 +1,82 @@
+name: Automatic labels
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  label-documentation-issue:
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Label documentation issues
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const label = 'documentation';
+            const issue = context.payload.issue;
+            const body = issue.body ?? '';
+            const component = body.match(/^### Affected component[ \t]*\r?\n(?:[ \t]*\r?\n)*([^\r\n]*)/m)?.[1]?.trim();
+
+            if (component !== 'Documentation') return;
+            if (issue.labels.some(existing => existing.name === label)) return;
+
+            try {
+              await github.rest.issues.addLabels({
+                ...context.repo,
+                issue_number: issue.number,
+                labels: [label]
+              });
+            } catch (error) {
+              core.setFailed(`Could not add the ${label} label to issue #${issue.number}. Check that GITHUB_TOKEN has issues: write and that the label exists. GitHub API error: ${error.message}`);
+            }
+
+  label-documentation-pull-request:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Label documentation pull requests
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const label = 'documentation';
+            const pullRequest = context.payload.pull_request;
+            if (pullRequest.labels.some(existing => existing.name === label)) return;
+
+            let files;
+            try {
+              files = await github.paginate(github.rest.pulls.listFiles, {
+                ...context.repo,
+                pull_number: pullRequest.number,
+                per_page: 100
+              });
+            } catch (error) {
+              core.setFailed(`Could not inspect changed files for PR #${pullRequest.number}. Check that GITHUB_TOKEN has pull-requests: read. GitHub API error: ${error.message}`);
+              return;
+            }
+
+            const changesDocumentation = files.some(({ filename }) =>
+              filename.startsWith('docs/') ||
+              filename === 'README.md' ||
+              filename === 'CONTRIBUTING.md'
+            );
+            if (!changesDocumentation) return;
+
+            try {
+              await github.rest.issues.addLabels({
+                ...context.repo,
+                issue_number: pullRequest.number,
+                labels: [label]
+              });
+            } catch (error) {
+              core.setFailed(`Could not add the ${label} label to PR #${pullRequest.number}. Check that GITHUB_TOKEN has issues: write and that the label exists. GitHub API error: ${error.message}`);
+            }
