@@ -507,6 +507,7 @@ def evaluate_jsonl(
         raise OSError(f"Trace JSONL file does not exist: {jsonl_path}")
 
     results: list[CaseEvaluationResult] = []
+    seen_trace_ids: dict[str, int] = {}
     # Stream line-by-line so one invalid trace line does not abort subsequent lines.
     with jsonl_path.open("rb") as stream:
         for line_number, raw_line in _iter_bounded_jsonl_lines(stream):
@@ -520,6 +521,24 @@ def evaluate_jsonl(
                         trace_path=f"{jsonl_path}:{line_number}",
                         status="validation_error",
                         validation_errors=[str(exc)],
+                    )
+                )
+                continue
+
+            # trace_id becomes the report case_id, which must stay unique for comparison.
+            first_line = seen_trace_ids.setdefault(trace.trace_id, line_number)
+            if first_line != line_number:
+                results.append(
+                    CaseEvaluationResult(
+                        case_id=line_case_id,
+                        scenario_id=trace.scenario_id,
+                        trace_id=trace.trace_id,
+                        trace_path=f"{jsonl_path}:{line_number}",
+                        status="validation_error",
+                        validation_errors=[
+                            f"{jsonl_path}:{line_number}: duplicate trace_id "
+                            f"{trace.trace_id!r} (first seen on line {first_line})"
+                        ],
                     )
                 )
                 continue
