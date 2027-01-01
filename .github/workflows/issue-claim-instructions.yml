@@ -1,0 +1,30 @@
+name: Issue claim instructions
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post claim instructions
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = 'Want to work on this issue? Comment `/claim` to get assigned automatically.';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number: context.issue.number
+            });
+
+            if (!comments.some(comment => comment.user?.type === 'Bot' && comment.body === body)) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: context.issue.number,
+                body
+              });
+            }
