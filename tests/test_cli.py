@@ -180,3 +180,31 @@ def test_validate_jsonl_empty_lines_and_valid_traces_succeed(tmp_path, capsys) -
     assert main(["validate", "--traces", str(path)]) == 0
     out, err = capsys.readouterr()
     assert "Validation succeeded" in out and not err
+
+
+def test_validate_standalone_scenario_and_benchmarks_directory(capsys) -> None:
+    assert main(["validate", "--scenario", str(SCENARIO_PATH)]) == 0
+    out, err = capsys.readouterr()
+    assert "Validation succeeded." in out
+    assert not err
+
+    assert main(["validate", "--benchmarks", str(ROOT / "benchmarks")]) == 0
+    out, err = capsys.readouterr()
+    assert "Validation succeeded." in out
+    assert not err
+
+
+def test_validate_invalid_scenario_and_benchmarks_directory(tmp_path: Path, capsys) -> None:
+    bad_scenario = tmp_path / "bad_scenario.json"
+    bad_scenario.write_text('{"schema_version": "1.0"}', encoding="utf-8")
+    assert main(["validate", "--scenario", str(bad_scenario)]) == 2
+    out, err = capsys.readouterr()
+    assert not out
+    assert "Validation error:" in err
+
+    empty_dir = tmp_path / "empty_benchmarks"
+    empty_dir.mkdir()
+    assert main(["validate", "--benchmarks", str(empty_dir)]) == 2
+    out, err = capsys.readouterr()
+    assert not out
+    assert "Validation error: No benchmark scenario JSON files found" in err
