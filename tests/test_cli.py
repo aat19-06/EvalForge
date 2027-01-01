@@ -180,3 +180,99 @@ def test_validate_jsonl_empty_lines_and_valid_traces_succeed(tmp_path, capsys) -
     assert main(["validate", "--traces", str(path)]) == 0
     out, err = capsys.readouterr()
     assert "Validation succeeded" in out and not err
+
+
+def test_cli_compare_json_markdown_and_output_file(tmp_path: Path, capsys) -> None:
+    baseline = tmp_path / "baseline.json"
+    current = tmp_path / "current.json"
+    assert (
+        main(
+            [
+                "run",
+                "--scenario",
+                str(SCENARIO_PATH),
+                "--trace",
+                str(TRACE_PATH),
+                "--output",
+                str(baseline),
+            ]
+        )
+        == 0
+    )
+    assert (
+        main(
+            [
+                "run",
+                "--manifest",
+                str(MANIFEST_PATH),
+                "--output",
+                str(current),
+            ]
+        )
+        == 0
+    )
+
+    assert main(["compare", str(baseline), str(current)]) == 0
+    out, err = capsys.readouterr()
+    assert not err
+    payload = json.loads(out)
+    assert len(payload["cases"]) == 7
+    by_id = {case["case_id"]: case for case in payload["cases"]}
+    assert by_id["trace-weather-chennai-0001"]["change"] == "removed"
+    assert by_id["weather-chennai-convert-001"]["change"] == "added"
+
+    assert main(["compare", str(baseline), str(current), "--format", "markdown"]) == 0
+    out, err = capsys.readouterr()
+    assert not err
+    assert "# EvalForge Report Comparison" in out
+    assert "`weather-chennai-convert-001` (added)" in out
+
+    comparison_out = tmp_path / "reports" / "comparison.json"
+    assert (
+        main(
+            [
+                "compare",
+                str(baseline),
+                str(current),
+                "--format",
+                "json",
+                "--output",
+                str(comparison_out),
+            ]
+        )
+        == 0
+    )
+    out, err = capsys.readouterr()
+    assert not out and not err
+    assert json.loads(comparison_out.read_text(encoding="utf-8")) == payload
+
+
+def test_cli_compare_error_handling(tmp_path: Path, capsys) -> None:
+    valid_report = tmp_path / "valid.json"
+    assert (
+        main(
+            [
+                "run",
+                "--scenario",
+                str(SCENARIO_PATH),
+                "--trace",
+                str(TRACE_PATH),
+                "--output",
+                str(valid_report),
+            ]
+        )
+        == 0
+    )
+
+    missing_report = tmp_path / "missing.json"
+    assert main(["compare", str(missing_report), str(valid_report)]) == 2
+    out, err = capsys.readouterr()
+    assert not out
+    assert "Error: Could not read baseline report" in err
+
+    invalid_report = tmp_path / "invalid.json"
+    invalid_report.write_text("{}", encoding="utf-8")
+    assert main(["compare", str(valid_report), str(invalid_report)]) == 2
+    out, err = capsys.readouterr()
+    assert not out
+    assert "Error: Invalid current report" in err

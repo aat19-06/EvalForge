@@ -9,7 +9,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from evalforge.reporting import format_report_json, format_report_markdown
+from evalforge.comparison import compare_reports
+from evalforge.reporting import (
+    format_comparison_json,
+    format_comparison_markdown,
+    format_report_json,
+    format_report_markdown,
+)
 from evalforge.runner import (
     EvaluationRunReport,
     JsonlValidationError,
@@ -70,6 +76,24 @@ def _build_parser() -> argparse.ArgumentParser:
         "--evaluated-at",
         dest="evaluated_at",
         help="Optional ISO 8601 timestamp with timezone to include in the report.",
+    )
+
+    compare_parser = subparsers.add_parser(
+        "compare",
+        help="Compare two saved evaluation reports.",
+    )
+    compare_parser.add_argument("baseline", type=Path, help="Path to the baseline report JSON.")
+    compare_parser.add_argument("current", type=Path, help="Path to the current report JSON.")
+    compare_parser.add_argument(
+        "--format",
+        choices=("json", "markdown"),
+        default="json",
+        help="Output comparison format (default: json).",
+    )
+    compare_parser.add_argument(
+        "--output",
+        type=Path,
+        help="Write the formatted comparison to this file instead of stdout.",
     )
     return parser
 
@@ -139,6 +163,14 @@ def _run_report(args: argparse.Namespace) -> EvaluationRunReport:
     raise ValueError("Provide --manifest, --benchmarks and --traces, or --scenario and --trace.")
 
 
+def _write_output(rendered: str, output: Path | None) -> None:
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(rendered, encoding="utf-8")
+    else:
+        print(rendered, end="" if rendered.endswith("\n") else "\n")
+
+
 def _handle_run(args: argparse.Namespace) -> int:
     try:
         report = _run_report(args)
@@ -147,11 +179,7 @@ def _handle_run(args: argparse.Namespace) -> int:
             if args.format == "markdown"
             else format_report_json(report)
         )
-        if args.output is not None:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(rendered, encoding="utf-8")
-        else:
-            print(rendered, end="" if rendered.endswith("\n") else "\n")
+        _write_output(rendered, args.output)
     except (OSError, ValidationError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
@@ -161,12 +189,29 @@ def _handle_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_compare(args: argparse.Namespace) -> int:
+    try:
+        comparison = compare_reports(args.baseline, args.current)
+        rendered = (
+            format_comparison_markdown(comparison)
+            if args.format == "markdown"
+            else format_comparison_json(comparison)
+        )
+        _write_output(rendered, args.output)
+    except (OSError, ValidationError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for EvalForge."""
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command == "validate":
         return _handle_validate(args)
+    if args.command == "compare":
+        return _handle_compare(args)
     return _handle_run(args)
 
 

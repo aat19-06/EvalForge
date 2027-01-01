@@ -62,6 +62,9 @@ evalforge validate --benchmarks benchmarks --traces benchmarks/traces.jsonl
 evalforge run --manifest benchmarks/manifest.json --format markdown
 evalforge run --benchmarks benchmarks --traces benchmarks/traces.jsonl --format json --output report.json
 evalforge run --scenario benchmarks/task_completion/weather-chennai-convert-001.json --trace tests/fixtures/weather_trace.json
+evalforge compare baseline.json current.json
+evalforge compare baseline.json current.json --format markdown
+evalforge compare baseline.json current.json --format json --output comparison.json
 ```
 
 You can also invoke the CLI via `python -m evalforge`.
@@ -72,6 +75,6 @@ each trace against its scenario. Warnings from valid traces still appear on stdo
 if other lines fail. The Python iterator `iter_traces_jsonl` still stops at the first error.
 
 Exit codes:
-- `0`: validation succeeded, or all run cases have `status == "evaluated"`.
+- `0`: validation succeeded, comparison succeeded, or all run cases have `status == "evaluated"`.
 - `1`: `run` completed with one or more `validation_error` or `execution_error` cases.
 - `2`: invalid CLI arguments, unreadable files, or validation errors (including invalid JSONL lines).
