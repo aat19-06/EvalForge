@@ -508,6 +508,7 @@ def evaluate_jsonl(
 
     results: list[CaseEvaluationResult] = []
     seen_trace_ids: dict[str, int] = {}
+    synthetic_indexes: list[int] = []
     # Stream line-by-line so one invalid trace line does not abort subsequent lines.
     with jsonl_path.open("rb") as stream:
         for line_number, raw_line in _iter_bounded_jsonl_lines(stream):
@@ -515,6 +516,7 @@ def evaluate_jsonl(
             try:
                 trace = _load_trace_line(raw_line, line_number=line_number, source=jsonl_path)
             except (ValidationError, ValueError) as exc:
+                synthetic_indexes.append(len(results))
                 results.append(
                     CaseEvaluationResult(
                         case_id=line_case_id,
@@ -528,6 +530,7 @@ def evaluate_jsonl(
             # trace_id becomes the report case_id, which must stay unique for comparison.
             first_line = seen_trace_ids.setdefault(trace.trace_id, line_number)
             if first_line != line_number:
+                synthetic_indexes.append(len(results))
                 results.append(
                     CaseEvaluationResult(
                         case_id=line_case_id,
@@ -572,7 +575,37 @@ def evaluate_jsonl(
     if not results:
         raise ValueError(f"No traces found in {jsonl_path}")
 
+    _disambiguate_synthetic_case_ids(results, synthetic_indexes)
+
     return _build_report(results, evaluated_at=evaluated_at)
+
+
+def _disambiguate_synthetic_case_ids(
+    results: list[CaseEvaluationResult], synthetic_indexes: list[int]
+) -> None:
+    """Rename generated ``<file>:<line>`` case IDs that collide with other case IDs.
+
+    ``trace_id`` is an arbitrary string, so a valid trace can legitimately be named
+    ``traces.jsonl:2`` and collide with the ID generated for an unusable line. Real
+    trace IDs stay authoritative; only generated IDs are suffixed, so the report
+    never carries duplicate case IDs into comparison.
+    """
+    taken = {
+        result.case_id
+        for index, result in enumerate(results)
+        if index not in set(synthetic_indexes)
+    }
+    for index in synthetic_indexes:
+        result = results[index]
+        if result.case_id not in taken:
+            taken.add(result.case_id)
+            continue
+        suffix = 2
+        while f"{result.case_id}#{suffix}" in taken:
+            suffix += 1
+        renamed = f"{result.case_id}#{suffix}"
+        results[index] = result.model_copy(update={"case_id": renamed})
+        taken.add(renamed)
 
 
 def _load_trace_line(raw_line: bytes | None, *, line_number: int, source: Path) -> Trace:

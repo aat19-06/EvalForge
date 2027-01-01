@@ -179,6 +179,52 @@ def test_evaluate_jsonl_rejects_duplicate_trace_ids(tmp_path: Path) -> None:
     assert len({case.case_id for case in report.cases}) == len(report.cases)
 
 
+def test_evaluate_jsonl_generated_case_ids_never_collide_with_trace_ids(
+    tmp_path: Path,
+) -> None:
+    scenarios = load_benchmarks_directory(ROOT / "benchmarks")
+    payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
+
+    # A trace_id is an arbitrary string, so it can be named exactly like the
+    # "<file>:<line>" ID generated for the unusable line above it.
+    jsonl_path = tmp_path / "collide.jsonl"
+    colliding = dict(payload, trace_id=f"{jsonl_path.name}:1")
+    jsonl_path.write_text(
+        f"{{bad json\n{json.dumps(colliding, separators=(',', ':'))}\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_jsonl(scenarios, jsonl_path)
+
+    assert [case.status for case in report.cases] == ["validation_error", "evaluated"]
+    # The real trace keeps its own ID; only the generated one is disambiguated.
+    assert report.cases[1].case_id == f"{jsonl_path.name}:1"
+    assert report.cases[0].case_id == f"{jsonl_path.name}:1#2"
+    assert len({case.case_id for case in report.cases}) == len(report.cases)
+
+
+def test_evaluate_jsonl_generated_case_id_collision_in_either_order(
+    tmp_path: Path,
+) -> None:
+    scenarios = load_benchmarks_directory(ROOT / "benchmarks")
+    payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
+
+    # Same collision, with the valid trace read before the unusable line.
+    jsonl_path = tmp_path / "reverse.jsonl"
+    colliding = dict(payload, trace_id=f"{jsonl_path.name}:2")
+    jsonl_path.write_text(
+        f"{json.dumps(colliding, separators=(',', ':'))}\n{{bad json\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_jsonl(scenarios, jsonl_path)
+
+    assert [case.status for case in report.cases] == ["evaluated", "validation_error"]
+    assert report.cases[0].case_id == f"{jsonl_path.name}:2"
+    assert report.cases[1].case_id == f"{jsonl_path.name}:2#2"
+    assert len({case.case_id for case in report.cases}) == len(report.cases)
+
+
 def test_evaluate_jsonl_accepts_unique_trace_ids(tmp_path: Path) -> None:
     scenarios = load_benchmarks_directory(ROOT / "benchmarks")
     payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
