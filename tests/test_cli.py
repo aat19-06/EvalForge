@@ -22,11 +22,31 @@ def test_cli_validate_commands(capsys) -> None:
     assert manifest_code == 0
     assert "Validation succeeded." in capsys.readouterr().out
 
+    scenario_code = main(["validate", "--scenario", str(SCENARIO_PATH)])
+    assert scenario_code == 0
+    assert "Validation succeeded." in capsys.readouterr().out
+
+    benchmarks_code = main(["validate", "--benchmarks", str(ROOT / "benchmarks")])
+    assert benchmarks_code == 0
+    assert "Validation succeeded." in capsys.readouterr().out
+
     bad_code = main(
         ["validate", "--scenario", str(SCENARIO_PATH), "--manifest", str(MANIFEST_PATH)]
     )
     assert bad_code == 2
     assert "cannot be combined" in capsys.readouterr().err
+
+
+def test_validate_invalid_scenario_and_benchmarks_dir(tmp_path: Path, capsys) -> None:
+    bad_scenario = tmp_path / "bad_scenario.json"
+    bad_scenario.write_text('{"invalid": true}', encoding="utf-8")
+    assert main(["validate", "--scenario", str(bad_scenario)]) != 0
+    assert capsys.readouterr().err
+
+    empty_dir = tmp_path / "empty_benchmarks"
+    empty_dir.mkdir()
+    assert main(["validate", "--benchmarks", str(empty_dir)]) != 0
+    assert capsys.readouterr().err
 
 
 def test_validate_standalone_trace_reports_partial_capture(tmp_path: Path, capsys) -> None:
