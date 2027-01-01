@@ -123,7 +123,7 @@ across each evaluation dimension independently.
   or evaluate together.
 - **Task Snapshot** — The copy of the task recorded inside a trace, checked against the scenario to
   ensure both refer to the exact same task.
-- - **Trace Warning** – A non-fatal issue reported by `collect_trace_warnings()` in `validation.py` during trace validation. Warnings flag capture or data-quality problems that do not invalidate the trace, including missing instrumentation or partial evidence, missing tool results, possible sensitive values, and non-monotonic timestamps.
+- **Trace Warning** – A non-fatal issue reported by `collect_trace_warnings()` in `validation.py` during trace validation. Warnings flag capture or data-quality problems that do not invalidate the trace, including missing instrumentation or partial evidence, missing tool results, possible sensitive values, and non-monotonic timestamps.
 
 ---
 
