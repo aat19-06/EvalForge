@@ -6,6 +6,7 @@ create agents, run live workflows, connect to LLM providers, or provide a web da
 ## Architecture and Core Reference
 
 - [Architecture](architecture.md) — Data flow and package responsibilities.
+- [Authoring a benchmark](benchmark-authoring.md) — Pair a scenario with a trace and run it locally.
 - [Schemas and Validation](schemas.md) — Versioned Pydantic v2 models, loaders, integrity rules,
   deterministic checks, and trace warnings.
 - [Runner, Reporting, and CLI](cli-and-runner.md) — Evaluation APIs, JSON and Markdown reports,
