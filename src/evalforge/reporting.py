@@ -7,6 +7,7 @@ import json
 import re
 from typing import Any
 
+from evalforge.comparison import ReportComparison
 from evalforge.runner import CaseEvaluationResult, EvaluationRunReport
 
 _DIMENSION_LABELS: tuple[tuple[str, str], ...] = (
@@ -252,3 +253,39 @@ def format_report_markdown(report: EvaluationRunReport) -> str:
         lines.extend(_format_case_markdown(case))
 
     return "\n".join(lines).rstrip() + "\n"
+
+
+def format_comparison_json(comparison: ReportComparison) -> str:
+    """Serialize a comparison with a stable order for cases and finding targets."""
+    return comparison.model_dump_json(indent=2)
+
+
+def format_comparison_markdown(comparison: ReportComparison) -> str:
+    """Render case transitions, per-dimension findings and validation changes."""
+    lines = ["# EvalForge Report Comparison", ""]
+    for case in comparison.cases:
+        lines.append(f"## {_code_span(case.case_id)} ({case.change})")
+        lines.append("")
+        before = _code_span(case.baseline_status or "absent")
+        after = _code_span(case.current_status or "absent")
+        lines.append(f"- Status: {before} → {after}")
+        for label, findings in (
+            ("New", case.new_findings),
+            ("Resolved", case.resolved_findings),
+            ("Unchanged", case.unchanged_findings),
+        ):
+            lines.append(f"- {label} findings: {len(findings)}")
+            for finding in findings:
+                target = " ".join(
+                    _code_span(f"{key}={value!r}") for key, value in finding.target.items()
+                )
+                entry = f"  - {_code_span(finding.dimension)} / {_code_span(finding.code)}"
+                lines.append(f"{entry} {target}".rstrip())
+        for label, errors in (
+            ("Added", case.added_validation_errors),
+            ("Resolved", case.resolved_validation_errors),
+        ):
+            for error in errors:
+                lines.append(f"- {label} validation error: {_markdown_text(error)}")
+        lines.append("")
+    return "\n".join(lines)

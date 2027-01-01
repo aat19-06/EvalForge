@@ -61,6 +61,8 @@ zero denominator must remain a null score. See docs/README.md for dimension refe
 
 ## Adding Scenarios and Traces
 
+Follow the [benchmark authoring guide](docs/benchmark-authoring.md) for a worked example.
+
 - Put scenario JSON files under benchmarks/<dimension>/<scenario-id>.json.
 - Put trace fixtures under tests/fixtures/ or add JSONL records to benchmarks/traces.jsonl.
 - Register scenario and trace pairs in benchmarks/manifest.json.

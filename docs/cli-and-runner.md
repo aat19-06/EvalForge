@@ -22,6 +22,38 @@ formatters, a standard-library CLI, and an offline benchmark suite covering all 
 - `format_report_markdown(report)`: deterministic Markdown report listing all six dimensions
   independently without a composite reliability score.
 
+## Compare saved reports
+
+Use `compare_reports` with two report objects or paths to JSON files written by
+`evalforge run --format json`. The baseline comes first. Comparing reports reads
+only the supplied inputs and never runs evaluators or tools.
+
+```python
+from pathlib import Path
+
+from evalforge import compare_reports, format_comparison_json, format_comparison_markdown
+
+changes = compare_reports("baseline.json", "current.json")
+Path("changes.json").write_text(format_comparison_json(changes), encoding="utf-8")
+print(format_comparison_markdown(changes))
+```
+
+Each entry in `changes.cases` has a unique `case_id`, a `change` of `added`, `removed`
+or `matched`, and the baseline and current statuses. A missing side has a null
+status. Check these statuses when interpreting a resolved finding. It means the
+finding is absent from the current report, which can also happen when a case
+was removed or failed validation.
+
+Within a case, findings match by dimension, code and all populated target
+fields, including IDs, attempt number, paths and phrase. Changes to severity or
+explanation alone leave the finding unchanged. Each occurrence matches once,
+so two identical findings becoming one produce one unchanged and one resolved
+reference. Validation errors match by exact message with the same counting rule.
+
+Results are sorted by case ID and finding identity. Files must declare a supported
+`schema_version`. Malformed reports and blank or duplicate case IDs raise
+`ValueError`. Unreadable files raise `OSError`.
+
 ## CLI Usage
 
 ```shell

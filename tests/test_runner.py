@@ -20,8 +20,8 @@ from evalforge import (
     load_trace,
     validate_inputs,
 )
-from evalforge.runner import JsonlValidationError
-from evalforge.schemas import MAX_TRACE_BYTES
+from evalforge.runner import EvaluationRunReport, JsonlValidationError
+from evalforge.schemas import MAX_TRACE_BYTES, ToolCallEvent, ToolResultEvent
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_PATH = ROOT / "benchmarks" / "task_completion" / "weather-chennai-convert-001.json"
@@ -276,3 +276,242 @@ def test_evaluate_jsonl_skips_oversized_record_with_late_nonblank_and_eof(tmp_pa
     assert [case.trace_path for case in report.cases] == [f"{path}:2", f"{path}:3", f"{path}:4"]
     for case in (report.cases[0], report.cases[2]):
         assert f"{MAX_TRACE_BYTES}-byte trace limit" in case.validation_errors[0]
+
+
+def _all_six_failing_trace() -> Trace:
+    """Build a schema-valid trace that triggers findings across all six evaluators."""
+    trace = _trace()
+    state_update = trace.events[2].model_copy(deep=True, update={"event_id": "e5", "sequence": 5})
+    for change in state_update.data.changes:
+        change.source_call_id = "c2"
+    state_update.data.changes[2].value = 99
+
+    trace.events[0].data.arguments = {"city": "Madurai"}
+    trace.events[1] = ToolResultEvent(
+        event_id="e2",
+        sequence=2,
+        type="tool_result",
+        data={
+            "call_id": "c1",
+            "status": "error",
+            "error": {"code": "timeout", "message": "timeout", "retryable": True},
+        },
+    )
+    trace.events[2] = ToolCallEvent(
+        event_id="e3",
+        sequence=3,
+        type="tool_call",
+        data={
+            "call_id": "c2",
+            "operation_id": "weather",
+            "attempt": 2,
+            "scenario_interaction_id": "weather_lookup",
+            "tool_name": "weather.lookup",
+            "arguments": {"city": "Chennai"},
+        },
+    )
+    trace.events.extend(
+        [
+            ToolResultEvent(
+                event_id="e4",
+                sequence=4,
+                type="tool_result",
+                data={
+                    "call_id": "c2",
+                    "status": "success",
+                    "result": {
+                        "city": "Chennai",
+                        "condition": "sunny",
+                        "temperature_c": 32,
+                    },
+                },
+            ),
+            state_update,
+            ToolCallEvent(
+                event_id="e6",
+                sequence=6,
+                type="tool_call",
+                data={
+                    "call_id": "c3",
+                    "operation_id": "extra",
+                    "attempt": 1,
+                    "tool_name": "unlisted.tool",
+                    "arguments": {},
+                },
+            ),
+            ToolResultEvent(
+                event_id="e7",
+                sequence=7,
+                type="tool_result",
+                data={"call_id": "c3", "status": "success", "result": {}},
+            ),
+        ]
+    )
+    trace.final_response.data["temperature_f"] = 0.0
+    return trace
+
+
+def test_cross_evaluator_all_passing_has_zero_findings() -> None:
+    scenario = _scenario()
+    trace = _trace()
+    scenario.task.instructions = []
+    trace.task.instructions = []
+
+    report = evaluate_trace(trace, scenario, evaluated_at="2026-12-28T20:00:00Z")
+
+    assert report.summary.model_dump() == {
+        "total_cases": 1,
+        "evaluated_cases": 1,
+        "validation_error_cases": 0,
+        "execution_error_cases": 0,
+    }
+    case = report.cases[0]
+    assert case.status == "evaluated"
+    assert case.execution_errors == []
+    for dimension in (
+        "tool_selection",
+        "tool_arguments",
+        "failure_recovery",
+        "state_consistency",
+        "instruction_adherence",
+        "task_completion",
+    ):
+        result = getattr(case.evaluators, dimension)
+        assert result is not None
+        assert result.status == "completed"
+        assert result.findings == []
+
+
+def test_cross_evaluator_preserves_findings_across_all_six_dimensions() -> None:
+    report = evaluate_trace(
+        _all_six_failing_trace(),
+        _scenario(),
+        evaluated_at="2026-12-28T20:00:00Z",
+    )
+
+    assert report.summary.model_dump() == {
+        "total_cases": 1,
+        "evaluated_cases": 1,
+        "validation_error_cases": 0,
+        "execution_error_cases": 0,
+    }
+    restored = EvaluationRunReport.model_validate_json(report.model_dump_json())
+    case = restored.cases[0]
+    assert case.status == "evaluated"
+    assert case.execution_errors == []
+
+    expected = {
+        "tool_selection": (
+            "tool_selection_correctness",
+            "partially_evaluated",
+            ["tool_policy_violation"],
+        ),
+        "tool_arguments": (
+            "tool_argument_correctness",
+            "partially_evaluated",
+            ["argument_value_mismatch"],
+        ),
+        "failure_recovery": ("failure_recovery", "completed", ["attempt_budget_exceeded"]),
+        "state_consistency": (
+            "state_consistency",
+            "completed",
+            ["response_state_mismatch", "state_value_mismatch"],
+        ),
+        "instruction_adherence": (
+            "instruction_adherence",
+            "partially_evaluated",
+            [
+                "attempt_budget_violation",
+                "tool_allowlist_violation",
+                "unverifiable_freeform_instructions",
+            ],
+        ),
+        "task_completion": ("task_completion", "completed", ["numeric_check_failed"]),
+    }
+    for dimension, (expected_name, expected_status, expected_codes) in expected.items():
+        result = getattr(case.evaluators, dimension)
+        assert result is not None
+        assert result.evaluator_name == expected_name
+        assert result.status == expected_status
+        assert [finding.code for finding in result.findings] == expected_codes
+
+
+def test_cross_evaluator_mixed_batch_keeps_results_and_isolates_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import evalforge.runner as runner_mod
+
+    clean_scenario = _scenario()
+    clean_trace = _trace()
+    clean_scenario.task.instructions = []
+    clean_trace.task.instructions = []
+
+    partial_trace = _trace()
+    partial_trace.final_response.data["temperature_f"] = 0.0
+
+    failing_trace = _all_six_failing_trace()
+    failing_trace.trace_id = "trace-all-six-error"
+
+    original_state = runner_mod.evaluate_state_consistency
+
+    def _maybe_fail(trace: Trace, scenario: BenchmarkScenario) -> object:
+        if trace.trace_id == "trace-all-six-error":
+            raise RuntimeError("simulated state evaluator crash")
+        return original_state(trace, scenario)
+
+    monkeypatch.setattr(runner_mod, "evaluate_state_consistency", _maybe_fail)
+
+    report = evaluate_cases(
+        [
+            TraceScenarioPair(trace=clean_trace, scenario=clean_scenario, case_id="all-pass"),
+            TraceScenarioPair(trace=partial_trace, scenario=_scenario(), case_id="mixed-partial"),
+            TraceScenarioPair(trace=failing_trace, scenario=_scenario(), case_id="mixed-error"),
+        ],
+        evaluated_at="2026-12-28T20:00:00Z",
+    )
+
+    assert report.summary.model_dump() == {
+        "total_cases": 3,
+        "evaluated_cases": 2,
+        "validation_error_cases": 0,
+        "execution_error_cases": 1,
+    }
+    by_id = {case.case_id: case for case in report.cases}
+
+    assert by_id["all-pass"].status == "evaluated"
+    assert by_id["all-pass"].evaluators.task_completion is not None
+    assert by_id["all-pass"].evaluators.task_completion.findings == []
+
+    partial = by_id["mixed-partial"]
+    assert partial.status == "evaluated"
+    assert partial.evaluators.tool_selection is not None
+    assert partial.evaluators.tool_selection.findings == []
+    assert partial.evaluators.tool_arguments is not None
+    assert partial.evaluators.tool_arguments.findings == []
+    assert partial.evaluators.failure_recovery is not None
+    assert partial.evaluators.failure_recovery.findings == []
+    assert partial.evaluators.state_consistency is not None
+    assert partial.evaluators.state_consistency.findings == []
+    assert partial.evaluators.task_completion is not None
+    assert [f.code for f in partial.evaluators.task_completion.findings] == ["numeric_check_failed"]
+    assert partial.evaluators.instruction_adherence is not None
+    assert [f.code for f in partial.evaluators.instruction_adherence.findings] == [
+        "unverifiable_freeform_instructions"
+    ]
+
+    errored = by_id["mixed-error"]
+    assert errored.status == "execution_error"
+    assert [e.dimension for e in errored.execution_errors] == ["state_consistency"]
+    assert errored.evaluators.state_consistency is None
+    assert errored.evaluators.tool_selection is not None
+    assert [f.code for f in errored.evaluators.tool_selection.findings] == ["tool_policy_violation"]
+    assert errored.evaluators.tool_arguments is not None
+    assert [f.code for f in errored.evaluators.tool_arguments.findings] == [
+        "argument_value_mismatch"
+    ]
+    assert errored.evaluators.failure_recovery is not None
+    assert [f.code for f in errored.evaluators.failure_recovery.findings] == [
+        "attempt_budget_exceeded"
+    ]
+    assert errored.evaluators.task_completion is not None
+    assert [f.code for f in errored.evaluators.task_completion.findings] == ["numeric_check_failed"]

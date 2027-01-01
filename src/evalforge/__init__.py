@@ -1,5 +1,6 @@
 """Provider-independent schemas and data loading for EvalForge."""
 
+from evalforge.comparison import CaseComparison, FindingReference, ReportComparison, compare_reports
 from evalforge.evaluators.failure_recovery import (
     FailureRecoveryFinding,
     FailureRecoveryMetric,
@@ -37,7 +38,12 @@ from evalforge.evaluators.tool_selection import (
     evaluate_tool_selection,
 )
 from evalforge.loaders import iter_traces_jsonl, load_benchmark, load_trace
-from evalforge.reporting import format_report_json, format_report_markdown
+from evalforge.reporting import (
+    format_comparison_json,
+    format_comparison_markdown,
+    format_report_json,
+    format_report_markdown,
+)
 from evalforge.runner import (
     BenchmarkManifest,
     BenchmarkManifestCase,
@@ -77,6 +83,7 @@ __all__ = [
     "BenchmarkManifest",
     "BenchmarkManifestCase",
     "BenchmarkScenario",
+    "CaseComparison",
     "CaseEvaluationResult",
     "DimensionEvaluations",
     "EvaluationRunReport",
@@ -84,10 +91,12 @@ __all__ = [
     "FailureRecoveryFinding",
     "FailureRecoveryMetric",
     "FailureRecoveryResult",
+    "FindingReference",
     "InstructionAdherenceFinding",
     "InstructionAdherenceMetric",
     "InstructionAdherenceResult",
     "NumericTolerance",
+    "ReportComparison",
     "RunSummary",
     "StateConsistencyFinding",
     "StateConsistencyMetric",
@@ -110,6 +119,7 @@ __all__ = [
     "TraceWarningRecord",
     "UnknownScenarioInteractionError",
     "collect_trace_warnings",
+    "compare_reports",
     "evaluate_cases",
     "evaluate_failure_recovery",
     "evaluate_files",
@@ -121,6 +131,8 @@ __all__ = [
     "evaluate_tool_arguments",
     "evaluate_trace",
     "evaluate_trace_case",
+    "format_comparison_json",
+    "format_comparison_markdown",
     "format_report_json",
     "format_report_markdown",
     "iter_traces_jsonl",

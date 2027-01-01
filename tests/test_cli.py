@@ -180,3 +180,34 @@ def test_validate_jsonl_empty_lines_and_valid_traces_succeed(tmp_path, capsys) -
     assert main(["validate", "--traces", str(path)]) == 0
     out, err = capsys.readouterr()
     assert "Validation succeeded" in out and not err
+
+
+def test_validate_standalone_scenario(capsys) -> None:
+    assert main(["validate", "--scenario", str(SCENARIO_PATH)]) == 0
+    out, err = capsys.readouterr()
+    assert "Validation succeeded." in out
+    assert not err
+
+
+def test_validate_benchmark_directory(capsys) -> None:
+    assert main(["validate", "--benchmarks", str(ROOT / "benchmarks")]) == 0
+    out, err = capsys.readouterr()
+    assert "Validation succeeded." in out
+    assert not err
+
+
+def test_validate_rejects_invalid_scenario_alongside_valid_one(tmp_path: Path, capsys) -> None:
+    directory = tmp_path / "task_completion"
+    directory.mkdir()
+    (directory / SCENARIO_PATH.name).write_bytes(SCENARIO_PATH.read_bytes())
+    scenario = json.loads(SCENARIO_PATH.read_text(encoding="utf-8"))
+    del scenario["scenario_id"]
+    invalid = directory / "invalid.json"
+    invalid.write_text(json.dumps(scenario), encoding="utf-8")
+
+    for option, path in [("--scenario", invalid), ("--benchmarks", tmp_path)]:
+        assert main(["validate", option, str(path)]) == 2
+        out, err = capsys.readouterr()
+        assert "Validation error:" in err
+        assert "scenario_id" in err
+        assert "Validation succeeded." not in out
