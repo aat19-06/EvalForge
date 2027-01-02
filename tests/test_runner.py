@@ -137,6 +137,8 @@ def test_evaluate_jsonl_streams_and_isolates_bad_lines(tmp_path: Path) -> None:
     )
     unknown_payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
     unknown_payload["scenario_id"] = "nonexistent-scenario"
+    # Keep this line's trace_id unique so it exercises the unknown-scenario path.
+    unknown_payload["trace_id"] = f"{unknown_payload['trace_id']}-unknown-scenario"
     unknown_line = json.dumps(unknown_payload, separators=(",", ":"))
 
     jsonl_path = tmp_path / "mixed.jsonl"
@@ -154,6 +156,92 @@ def test_evaluate_jsonl_streams_and_isolates_bad_lines(tmp_path: Path) -> None:
     assert report.cases[1].status == "validation_error"
     assert report.cases[2].status == "validation_error"
     assert "no scenario supplied" in report.cases[2].validation_errors[0]
+
+
+def test_evaluate_jsonl_rejects_duplicate_trace_ids(tmp_path: Path) -> None:
+    scenarios = load_benchmarks_directory(ROOT / "benchmarks")
+    payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
+    line = json.dumps(payload, separators=(",", ":"))
+
+    jsonl_path = tmp_path / "duplicate.jsonl"
+    jsonl_path.write_text(f"{line}\n{line}\n", encoding="utf-8")
+
+    report = evaluate_jsonl(scenarios, jsonl_path)
+
+    assert [case.status for case in report.cases] == ["evaluated", "validation_error"]
+    assert report.cases[0].case_id == payload["trace_id"]
+    duplicate = report.cases[1]
+    assert duplicate.trace_id == payload["trace_id"]
+    assert duplicate.trace_path == f"{jsonl_path}:2"
+    assert f"duplicate trace_id {payload['trace_id']!r}" in duplicate.validation_errors[0]
+    assert "first seen on line 1" in duplicate.validation_errors[0]
+    # The report must stay usable with report comparison, which rejects duplicates.
+    assert len({case.case_id for case in report.cases}) == len(report.cases)
+
+
+def test_evaluate_jsonl_generated_case_ids_never_collide_with_trace_ids(
+    tmp_path: Path,
+) -> None:
+    scenarios = load_benchmarks_directory(ROOT / "benchmarks")
+    payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
+
+    # A trace_id is an arbitrary string, so it can be named exactly like the
+    # "<file>:<line>" ID generated for the unusable line above it.
+    jsonl_path = tmp_path / "collide.jsonl"
+    colliding = dict(payload, trace_id=f"{jsonl_path.name}:1")
+    jsonl_path.write_text(
+        f"{{bad json\n{json.dumps(colliding, separators=(',', ':'))}\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_jsonl(scenarios, jsonl_path)
+
+    assert [case.status for case in report.cases] == ["validation_error", "evaluated"]
+    # The real trace keeps its own ID; only the generated one is disambiguated.
+    assert report.cases[1].case_id == f"{jsonl_path.name}:1"
+    assert report.cases[0].case_id == f"{jsonl_path.name}:1#2"
+    assert len({case.case_id for case in report.cases}) == len(report.cases)
+
+
+def test_evaluate_jsonl_generated_case_id_collision_in_either_order(
+    tmp_path: Path,
+) -> None:
+    scenarios = load_benchmarks_directory(ROOT / "benchmarks")
+    payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
+
+    # Same collision, with the valid trace read before the unusable line.
+    jsonl_path = tmp_path / "reverse.jsonl"
+    colliding = dict(payload, trace_id=f"{jsonl_path.name}:2")
+    jsonl_path.write_text(
+        f"{json.dumps(colliding, separators=(',', ':'))}\n{{bad json\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_jsonl(scenarios, jsonl_path)
+
+    assert [case.status for case in report.cases] == ["evaluated", "validation_error"]
+    assert report.cases[0].case_id == f"{jsonl_path.name}:2"
+    assert report.cases[1].case_id == f"{jsonl_path.name}:2#2"
+    assert len({case.case_id for case in report.cases}) == len(report.cases)
+
+
+def test_evaluate_jsonl_accepts_unique_trace_ids(tmp_path: Path) -> None:
+    scenarios = load_benchmarks_directory(ROOT / "benchmarks")
+    payload = json.loads(TRACE_PATH.read_text(encoding="utf-8"))
+    second = dict(payload, trace_id=f"{payload['trace_id']}-second")
+
+    jsonl_path = tmp_path / "unique.jsonl"
+    jsonl_path.write_text(
+        f"{json.dumps(payload, separators=(',', ':'))}\n"
+        f"{json.dumps(second, separators=(',', ':'))}\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_jsonl(scenarios, jsonl_path)
+
+    assert [case.status for case in report.cases] == ["evaluated", "evaluated"]
+    assert [case.case_id for case in report.cases] == [payload["trace_id"], second["trace_id"]]
+    assert report.summary.validation_error_cases == 0
 
 
 def test_evaluate_manifest_and_validate_inputs(tmp_path: Path) -> None:
