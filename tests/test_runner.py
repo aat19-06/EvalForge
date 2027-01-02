@@ -20,7 +20,7 @@ from evalforge import (
     load_trace,
     validate_inputs,
 )
-from evalforge.runner import EvaluationRunReport, JsonlValidationError
+from evalforge.runner import EvaluationRunReport, JsonlValidationError, load_manifest
 from evalforge.schemas import MAX_TRACE_BYTES, ToolCallEvent, ToolResultEvent
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,6 +173,52 @@ def test_evaluate_manifest_and_validate_inputs(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="ISO 8601"):
         evaluate_trace(_trace(), _scenario(), evaluated_at="not-a-timestamp")
+
+
+def _write_manifest(path: Path, case_ids: list[str]) -> Path:
+    manifest = {
+        "schema_version": "1.0",
+        "cases": [
+            {
+                "case_id": case_id,
+                "scenario": str(SCENARIO_PATH),
+                "trace": str(TRACE_PATH),
+            }
+            for case_id in case_ids
+        ],
+    }
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    return path
+
+
+def test_manifest_rejects_duplicate_case_ids_before_evaluation(tmp_path: Path) -> None:
+    manifest_path = _write_manifest(
+        tmp_path / "manifest.json",
+        ["duplicate-case", "unique-case", "duplicate-case", "unique-case"],
+    )
+
+    with pytest.raises(ValidationError, match="duplicate case_id") as exc_info:
+        load_manifest(manifest_path)
+    message = str(exc_info.value)
+    assert "'duplicate-case'" in message
+    assert "'unique-case'" in message
+
+    # Both manifest entry points share load_manifest, so neither evaluates duplicates.
+    with pytest.raises(ValidationError, match="duplicate case_id"):
+        validate_inputs(manifest_path=manifest_path)
+    with pytest.raises(ValidationError, match="duplicate case_id"):
+        evaluate_manifest(manifest_path)
+
+
+def test_manifest_accepts_unique_case_ids(tmp_path: Path) -> None:
+    manifest_path = _write_manifest(tmp_path / "manifest.json", ["case-a", "case-b"])
+
+    manifest = load_manifest(manifest_path)
+    assert [case.case_id for case in manifest.cases] == ["case-a", "case-b"]
+    assert isinstance(validate_inputs(manifest_path=manifest_path), list)
+    report = evaluate_manifest(manifest_path)
+    assert report.summary.total_cases == 2
+    assert report.summary.evaluated_cases == 2
 
 
 def test_load_benchmarks_directory_skips_non_scenario_json_files(tmp_path: Path) -> None:
