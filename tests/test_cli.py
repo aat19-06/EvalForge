@@ -29,6 +29,29 @@ def test_cli_validate_commands(capsys) -> None:
     assert "cannot be combined" in capsys.readouterr().err
 
 
+def test_cli_validate_and_run_reject_duplicate_manifest_case_ids(tmp_path: Path, capsys) -> None:
+    case = {
+        "case_id": "duplicate-case",
+        "scenario": str(SCENARIO_PATH),
+        "trace": str(TRACE_PATH),
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps({"schema_version": "1.0", "cases": [case, case]}),
+        encoding="utf-8",
+    )
+
+    assert main(["validate", "--manifest", str(manifest_path)]) == 2
+    validate_err = capsys.readouterr().err
+    assert "duplicate case_id" in validate_err
+    assert "'duplicate-case'" in validate_err
+
+    assert main(["run", "--manifest", str(manifest_path)]) == 2
+    run_err = capsys.readouterr().err
+    assert "duplicate case_id" in run_err
+    assert "'duplicate-case'" in run_err
+
+
 def test_validate_standalone_trace_reports_partial_capture(tmp_path: Path, capsys) -> None:
     fixture = TRACE_PATH.with_name("concise_summary_trace.json")
     trace = json.loads(fixture.read_text(encoding="utf-8"))

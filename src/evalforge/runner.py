@@ -9,7 +9,7 @@ from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from evalforge.evaluators.failure_recovery import (
     FailureRecoveryResult,
@@ -124,6 +124,21 @@ class BenchmarkManifestCase(StrictRunnerModel):
 class BenchmarkManifest(StrictRunnerModel):
     schema_version: Literal["1.0"]
     cases: list[BenchmarkManifestCase] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def case_ids_are_unique(self) -> BenchmarkManifest:
+        seen: set[str] = set()
+        duplicates: set[str] = set()
+        for case in self.cases:
+            if case.case_id in seen:
+                duplicates.add(case.case_id)
+            seen.add(case.case_id)
+        if duplicates:
+            names = ", ".join(repr(case_id) for case_id in sorted(duplicates))
+            raise ValueError(
+                f"duplicate case_id values in manifest: {names}; each case_id must be unique"
+            )
+        return self
 
 
 @dataclass(frozen=True)
