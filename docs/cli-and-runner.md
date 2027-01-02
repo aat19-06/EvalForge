@@ -14,7 +14,8 @@ formatters, a standard-library CLI, and an offline benchmark suite covering all 
 - `evaluate_jsonl(scenarios, traces_jsonl_path, *, evaluated_at=None)`: streams a JSONL trace
   file line-by-line against a `scenario_id -> BenchmarkScenario` mapping.
 - `evaluate_manifest(manifest_path, *, evaluated_at=None)`: evaluates all cases declared in a
-  `BenchmarkManifest` JSON file.
+  `BenchmarkManifest` JSON file. Manifest `case_id` values must be unique; duplicates are
+  rejected when the manifest is loaded, before any evaluation, by both `validate` and `run`.
 
 ## Report Formatting
 
