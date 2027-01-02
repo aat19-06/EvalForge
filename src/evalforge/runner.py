@@ -590,10 +590,9 @@ def _disambiguate_synthetic_case_ids(
     trace IDs stay authoritative; only generated IDs are suffixed, so the report
     never carries duplicate case IDs into comparison.
     """
+    synthetic_index_set = set(synthetic_indexes)
     taken = {
-        result.case_id
-        for index, result in enumerate(results)
-        if index not in set(synthetic_indexes)
+        result.case_id for index, result in enumerate(results) if index not in synthetic_index_set
     }
     for index in synthetic_indexes:
         result = results[index]
